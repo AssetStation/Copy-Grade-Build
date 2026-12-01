@@ -1,0 +1,154 @@
+name: Build Color Grade Engine (macOS)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  # =========================================================================
+  # 1. INTEL MAC BUILD (x86_64 compiled via Rosetta on modern Mac runner)
+  # =========================================================================
+  build-intel-x86_64:
+    runs-on: macos-latest
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+
+    - name: Enable Rosetta 2
+      run: |
+        softwareupdate --install-rosetta --agree-to-license || true
+
+    - name: Set up Python (x64)
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+        architecture: 'x64'
+
+    - name: Verify Architecture
+      run: |
+        arch -x86_64 python -c "import platform; print('Active Python Machine:', platform.machine(), platform.architecture())"
+
+    - name: Install dependencies (x64)
+      run: |
+        arch -x86_64 python -m pip install --upgrade pip
+        arch -x86_64 python -m pip install --prefer-binary pyinstaller
+        arch -x86_64 python -m pip install --prefer-binary numpy opencv-python-headless pillow
+
+    - name: Compile Intel Executable
+      run: |
+        # If .spec exists, compile with spec; otherwise run full PyInstaller command
+        if [ -f "color_grade_engine.spec" ]; then
+          EXE_NAME=color_grade_engine_x86_64 TARGET_ARCH=x86_64 arch -x86_64 pyinstaller --clean color_grade_engine.spec
+        else
+          SCRIPT_PATH="engine/color_grade_engine.py"
+          [ ! -f "$SCRIPT_PATH" ] && SCRIPT_PATH="color_grade_engine.py"
+          arch -x86_64 pyinstaller --target-arch x86_64 --clean --onefile --name color_grade_engine_x86_64 \
+            --hidden-import cv2 \
+            --hidden-import numpy \
+            --hidden-import PIL \
+            --hidden-import PIL.Image \
+            --hidden-import PIL.ImageOps \
+            --exclude-module tkinter \
+            --exclude-module matplotlib \
+            --exclude-module scipy \
+            --exclude-module torch \
+            --exclude-module torchvision \
+            --exclude-module torchaudio \
+            --exclude-module onnxruntime \
+            --exclude-module soundfile \
+            --exclude-module tokenizers \
+            --exclude-module notebook \
+            --exclude-module IPython \
+            --exclude-module PIL._tkinter_finder \
+            --exclude-module pytest \
+            "$SCRIPT_PATH"
+        fi
+
+        if [ -f "dist/color_grade_engine" ] && [ ! -f "dist/color_grade_engine_x86_64" ]; then
+          cp dist/color_grade_engine dist/color_grade_engine_x86_64
+        fi
+        chmod +x dist/color_grade_engine_x86_64
+        codesign --force -s - dist/color_grade_engine_x86_64 || true
+        file dist/color_grade_engine_x86_64
+
+    - name: Log destination
+      run: |
+        echo "### 🍎 macOS Intel (x86_64) Binary Built" >> $GITHUB_STEP_SUMMARY
+        echo "**Deploy location in extension**: \`com.assetstation/engine/mac/color_grade_engine_x86_64\`" >> $GITHUB_STEP_SUMMARY
+
+    - name: Upload Intel Mac Executable
+      uses: actions/upload-artifact@v4
+      with:
+        name: color_grade_engine_x86_64
+        path: dist/color_grade_engine_x86_64
+
+  # =========================================================================
+  # 2. APPLE SILICON BUILD (arm64)
+  # =========================================================================
+  build-apple-silicon-arm64:
+    runs-on: macos-latest
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+
+    - name: Set up Python (arm64)
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+        architecture: 'arm64'
+
+    - name: Verify Architecture
+      run: |
+        python -c "import platform; print('Active Python Machine:', platform.machine(), platform.architecture())"
+
+    - name: Install dependencies (arm64)
+      run: |
+        python -m pip install --upgrade pip
+        pip install --prefer-binary pyinstaller
+        pip install --prefer-binary numpy opencv-python-headless pillow
+
+    - name: Compile Apple Silicon Executable
+      run: |
+        # If .spec exists, compile with spec; otherwise run full PyInstaller command
+        if [ -f "color_grade_engine.spec" ]; then
+          EXE_NAME=color_grade_engine TARGET_ARCH=arm64 pyinstaller --clean color_grade_engine.spec
+        else
+          SCRIPT_PATH="engine/color_grade_engine.py"
+          [ ! -f "$SCRIPT_PATH" ] && SCRIPT_PATH="color_grade_engine.py"
+          pyinstaller --target-arch arm64 --clean --onefile --name color_grade_engine \
+            --hidden-import cv2 \
+            --hidden-import numpy \
+            --hidden-import PIL \
+            --hidden-import PIL.Image \
+            --hidden-import PIL.ImageOps \
+            --exclude-module tkinter \
+            --exclude-module matplotlib \
+            --exclude-module scipy \
+            --exclude-module torch \
+            --exclude-module torchvision \
+            --exclude-module torchaudio \
+            --exclude-module onnxruntime \
+            --exclude-module soundfile \
+            --exclude-module tokenizers \
+            --exclude-module notebook \
+            --exclude-module IPython \
+            --exclude-module PIL._tkinter_finder \
+            --exclude-module pytest \
+            "$SCRIPT_PATH"
+        fi
+
+        chmod +x dist/color_grade_engine
+        codesign --force -s - dist/color_grade_engine || true
+        file dist/color_grade_engine
+
+    - name: Log destination
+      run: |
+        echo "### 🍏 macOS Apple Silicon (arm64) Binary Built" >> $GITHUB_STEP_SUMMARY
+        echo "**Deploy location in extension**: \`com.assetstation/engine/mac/color_grade_engine\`" >> $GITHUB_STEP_SUMMARY
+
+    - name: Upload Apple Silicon Mac Executable
+      uses: actions/upload-artifact@v4
+      with:
+        name: color_grade_engine_arm64
+        path: dist/color_grade_engine
